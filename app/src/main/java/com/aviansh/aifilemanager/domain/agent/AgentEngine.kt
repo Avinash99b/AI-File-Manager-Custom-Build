@@ -264,7 +264,7 @@ Once you have gathered enough information and are ready to propose a plan to the
   "generatorCode": "def generate():\n    import os\n    # python code that returns a JSON list of actions"
 }
 
-The Python `generate()` function in the final plan MUST return a JSON-encoded list of actions.
+The Python `generate()` function in the final plan MUST return a Python list of action dictionaries directly - write `return [...]`, NOT `return json.dumps([...])` and not a JSON string.
 Allowed action types: move, copy, delete, create.
 
 Field rules:

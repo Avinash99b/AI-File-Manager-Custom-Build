@@ -7,6 +7,8 @@ import com.aviansh.aifilemanager.domain.sandbox.PythonExecutionRequest
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -16,6 +18,14 @@ import java.util.concurrent.TimeoutException
 object PythonEngine {
 
     private const val TAG = "PythonEngine"
+
+    /** Delimiters used to recover generate()'s JSON payload from stdout. */
+    private const val GENERATOR_JSON_BEGIN = "__AFM_JSON_BEGIN__"
+    private const val GENERATOR_JSON_END = "__AFM_JSON_END__"
+
+    /** How many layers of string-encoded JSON to unwrap before giving up. */
+    private const val MAX_JSON_UNWRAP = 4
+
     private val executor = Executors.newCachedThreadPool()
 
     /**
@@ -280,7 +290,7 @@ object PythonEngine {
     ): String {
         val normalizedCode = cleanAndNormalizeCode(code)
         val request = PythonExecutionRequest(
-            code = "import json\n$normalizedCode\nprint(json.dumps(generate()))",
+            code = buildGeneratorRunner(normalizedCode),
             workspaceDir = workspaceDir,
             allowedReadRoots = allowedReadRoots,
             timeoutMillis = timeoutMillis,
@@ -291,12 +301,93 @@ object PythonEngine {
             throw IllegalStateException(output)
         }
 
-        return output.lineSequence()
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .lastOrNull()
-            ?.also { JSONArray(it) }
-            ?: throw IllegalStateException("generate() returned no JSON output")
+        return extractGeneratorPayload(output)
+            ?: throw IllegalStateException(
+                "generate() produced no JSON output. Raw output: ${output.take(500)}"
+            )
+    }
+
+    /**
+     * Wraps the model's generator code so its result is captured robustly.
+     *
+     * Models frequently write `return json.dumps(actions)` instead of returning a
+     * list, and they print progress to stdout. Dumping the result again
+     * double-encoded the payload (a JSON string containing the array) and broke
+     * parsing. Here a string result is passed through verbatim, a single action
+     * object is wrapped in a list, and the payload is emitted between markers so
+     * stray stdout cannot corrupt it.
+     */
+    internal fun buildGeneratorRunner(generatorCode: String): String = """
+import json
+$generatorCode
+_afm_result = generate()
+if isinstance(_afm_result, str):
+    _afm_payload = _afm_result
+else:
+    if isinstance(_afm_result, dict):
+        _afm_result = [_afm_result]
+    elif not isinstance(_afm_result, (list, tuple)):
+        try:
+            _afm_result = list(_afm_result)
+        except TypeError:
+            pass
+    _afm_payload = json.dumps(_afm_result, default=str)
+print('$GENERATOR_JSON_BEGIN')
+print(_afm_payload)
+print('$GENERATOR_JSON_END')
+""".trimIndent()
+
+    /**
+     * Recovers the JSON payload from captured stdout, preferring the marked
+     * region and falling back to the last non-empty line for older callers.
+     */
+    internal fun extractGeneratorPayload(output: String): String? {
+        val begin = output.lastIndexOf(GENERATOR_JSON_BEGIN)
+        if (begin >= 0) {
+            val from = begin + GENERATOR_JSON_BEGIN.length
+            val end = output.indexOf(GENERATOR_JSON_END, from)
+            val payload = (if (end >= 0) output.substring(from, end) else output.substring(from)).trim()
+            if (payload.isNotEmpty()) return payload
+        }
+        return output.lineSequence().map(String::trim).filter(String::isNotEmpty).lastOrNull()
+    }
+
+    /**
+     * Accepts the shapes models actually produce and normalises them to a
+     * JSONArray of actions: an array, a single action object, or a string
+     * containing either of those (one or more levels of encoding).
+     */
+    internal fun parseActionsArray(raw: String): JSONArray {
+        var current: Any = raw.trim()
+        repeat(MAX_JSON_UNWRAP) {
+            when (current) {
+                is JSONArray -> return current
+                is JSONObject -> return JSONArray().put(current)
+                is String -> {
+                    val text = current.trim()
+                    if (text.isEmpty()) {
+                        throw IllegalArgumentException(
+                            "generate() returned an empty string instead of actions"
+                        )
+                    }
+                    current = try {
+                        JSONArray(text)
+                    } catch (e: Exception) {
+                        try {
+                            JSONTokener(text).nextValue()
+                        } catch (e2: Exception) {
+                            throw IllegalArgumentException(
+                                "generate() did not return valid JSON: ${e2.message}", e2
+                            )
+                        }
+                    }
+                }
+                else -> throw IllegalArgumentException(
+                    "Unexpected generate() result: ${current::class.java.name}"
+                )
+            }
+        }
+        throw IllegalArgumentException("generate() output was nested too deeply to unwrap")
     }
 
     fun generateMessage(generatorCode: String): String = executeGeneratorCode(generatorCode)
@@ -304,7 +395,7 @@ object PythonEngine {
     fun generateActions(generatorCode: String, workspaceDir: String? = null): List<FileAction> {
         val json = executeGeneratorCode(generatorCode, workspaceDir)
 
-        val arr = JSONArray(json)
+        val arr = parseActionsArray(json)
         return (0 until arr.length()).map { i ->
             val obj = arr.getJSONObject(i)
             val type = when (obj.getString("action").lowercase()) {
