@@ -7,6 +7,10 @@ import com.aviansh.aifilemanager.domain.agent.AgentEngine
 import com.aviansh.aifilemanager.domain.agent.WorkspaceEngine
 import com.aviansh.aifilemanager.domain.ai.LLMGenerationResponse
 import com.aviansh.aifilemanager.domain.ai.LLMProvider
+import com.aviansh.aifilemanager.domain.ai.LLMRequest
+import com.aviansh.aifilemanager.domain.ai.LLMStreamEvent
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import com.aviansh.aifilemanager.domain.data.ChatLmMessage
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -79,6 +83,7 @@ class AgentExecutionTest {
                 }
             }
 
+            override fun stream(request: LLMRequest): Flow<LLMStreamEvent> = emptyFlow()
             override suspend fun test(): Boolean = true
         }
 
@@ -143,6 +148,7 @@ class AgentExecutionTest {
                 }
             }
 
+            override fun stream(request: LLMRequest): Flow<LLMStreamEvent> = emptyFlow()
             override suspend fun test(): Boolean = true
         }
 
@@ -205,6 +211,7 @@ class AgentExecutionTest {
                 }
             }
 
+            override fun stream(request: LLMRequest): Flow<LLMStreamEvent> = emptyFlow()
             override suspend fun test(): Boolean = true
         }
 

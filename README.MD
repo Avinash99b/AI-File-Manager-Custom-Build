@@ -13,6 +13,8 @@ The result is a flexible system capable of performing everything from simple fil
 ## ✨ Features
 
 * 🤖 AI-powered file operations
+* 🔌 Google Gemini **or** any OpenAI-compatible endpoint (OpenAI, OpenRouter, Groq, Together, vLLM, LM Studio, Ollama)
+* 🧠 Configurable thinking level (`reasoning_effort`) for reasoning models
 * 🐍 AI-generated Python execution
 * 🔒 Transaction-based filesystem engine
 * 📂 Copy, Move, Delete, Rename & Create files
@@ -146,9 +148,43 @@ This enables the AI to create sophisticated workflows such as data processing, s
 * AI-powered image optimization
 * Semantic file search
 * Plugin system
-* More AI providers
+* More built-in provider presets (custom OpenAI-compatible endpoints are already supported)
 * Improved UI/UX
 * Additional bundled Python libraries
+
+---
+
+## ⚙️ AI Providers
+
+Open **More options → AI provider** to configure the model the agent uses.
+
+| Provider | What to configure |
+| -------- | ----------------- |
+| **Google Gemini** | API key, plus a preset or custom model id |
+| **OpenAI-compatible** | Base URL, API key (optional), model id, and thinking level |
+
+For an OpenAI-compatible endpoint, enter the API root — a trailing `/v1` is added
+automatically when missing:
+
+```text
+https://api.openai.com/v1
+https://openrouter.ai/api/v1
+http://192.168.1.10:11434/v1     # Ollama on your LAN
+```
+
+* **Fetch models from endpoint** calls `GET {baseUrl}/models` so you can pick a
+  model id instead of typing it blind.
+* **Test connection** validates the values currently on screen, before you save.
+* **Save and make active** stores the configuration and switches the agent to it.
+  The active provider is the one used for both planning and failure repair.
+* **Thinking level** is sent as `reasoning_effort` (`low` / `medium` / `high`).
+  Reasoning models such as the o-series, the gpt-5 family and DeepSeek-R1 honour
+  it; other models ignore it. **Off** omits the field entirely.
+* API keys are stored with the Android Keystore, never in plaintext, and are
+  excluded from cloud backup and device transfer.
+
+> **Note:** the Google Gemini client library pinned by this build does not expose a
+> thinking budget, so the thinking level applies to OpenAI-compatible endpoints only.
 
 ---
 

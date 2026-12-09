@@ -20,6 +20,10 @@
     <!-- Required for complete filesystem access -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
 
+    <!-- Required so AI provider requests can reach Google's Gemini API and any
+         user-configured OpenAI-compatible endpoint. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
     <application
         android:allowBackup="true"
         android:name=".MainApp"
@@ -30,6 +34,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.AIFileManager">
 
         <activity
