@@ -585,14 +585,16 @@ class FileManagerViewModel @Inject constructor(
             }
             _executionState.value = ExecutionState.Planning
 
-            val provider = geminiRepository.getProvider()
+            val provider = geminiRepository.getActiveProvider()
             if (provider == null) {
+                val message = "No AI provider is configured. Open settings to add a Gemini API key " +
+                    "or an OpenAI-compatible endpoint."
                 _timeline.update { old ->
-                    val updated = old + TimelineEvent.ExecutionLog("AI Provider not configured.", true)
+                    val updated = old + TimelineEvent.ExecutionLog(message, true)
                     persistTimeline(updated)
                     updated
                 }
-                _executionState.value = ExecutionState.Failed("Provider not configured")
+                _executionState.value = ExecutionState.Failed(message)
                 return@launch
             }
 
@@ -711,9 +713,11 @@ class FileManagerViewModel @Inject constructor(
             persistTimeline(updated)
             updated
         }
-        val provider = geminiRepository.getProvider()
+        val provider = geminiRepository.getActiveProvider()
         if (provider == null) {
-            _executionState.value = ExecutionState.Failed("Provider not configured for repair.")
+            _executionState.value = ExecutionState.Failed(
+                "No AI provider is configured, so the failure could not be repaired."
+            )
             return
         }
         val agentEngine = AgentEngine(provider)
