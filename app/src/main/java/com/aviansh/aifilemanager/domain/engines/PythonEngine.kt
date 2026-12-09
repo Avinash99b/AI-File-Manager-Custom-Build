@@ -129,6 +129,8 @@ object PythonEngine {
 
             appendLine("""
                 import os, builtins, sys
+                # Never cache bytecode into the read-only stdlib tree.
+                sys.dont_write_bytecode = True
                 _orig_open = builtins.open
                 _workspace_dir = r'$workspaceDirStr'
                 _allowed_roots = ${allowedRootsStr.map { "r'$it'" }}
@@ -153,6 +155,40 @@ object PythonEngine {
                     except Exception:
                         return False
 
+                def _contains_any(child, roots):
+                    for _root in roots:
+                        if _is_subpath(child, _root):
+                            return True
+                    return False
+
+                def _compute_runtime_roots():
+                    # Directories the Python runtime itself must be able to write to.
+                    # Chaquopy extracts/compiles its stdlib under the app's private files
+                    # dir, and the import machinery may write __pycache__ entries. Denying
+                    # those breaks `import` for every generated script, so they are exempt
+                    # from the workspace-only rule. They all live in the app's private
+                    # storage - never in the user's files.
+                    roots = set()
+                    for _attr in ('prefix', 'base_prefix', 'exec_prefix'):
+                        _val = getattr(sys, _attr, '') or ''
+                        if _val:
+                            roots.add(os.path.abspath(_val))
+                    _exe = getattr(sys, 'executable', '') or ''
+                    if _exe:
+                        roots.add(os.path.dirname(os.path.abspath(_exe)))
+                    if _workspace_dir:
+                        _files_dir = os.path.dirname(os.path.abspath(_workspace_dir).rstrip(os.sep))
+                        if _files_dir:
+                            roots.add(os.path.join(_files_dir, 'chaquopy'))
+                    try:
+                        import tempfile
+                        roots.add(os.path.abspath(tempfile.gettempdir()))
+                    except Exception:
+                        pass
+                    return [r for r in roots if r and r != os.sep and os.path.isdir(r)]
+
+                _runtime_roots = _compute_runtime_roots()
+
                 def _safe_open(file, mode='r', *args, **kwargs):
                     if isinstance(file, int):
                         return _orig_open(file, mode, *args, **kwargs)
@@ -162,8 +198,16 @@ object PythonEngine {
                     is_write = 'w' in mode_str or 'a' in mode_str or '+' in mode_str or 'x' in mode_str
 
                     if is_write:
-                        if _workspace_dir and not _is_subpath(filepath, _workspace_dir):
-                            raise PermissionError(f"Write denied outside workspace: {filepath}")
+                        if _workspace_dir and _is_subpath(filepath, _workspace_dir):
+                            pass
+                        elif _contains_any(filepath, _runtime_roots):
+                            # Python runtime internals (stdlib extraction, __pycache__).
+                            pass
+                        else:
+                            raise PermissionError(
+                                f"Write denied outside workspace: {filepath} "
+                                "(generated code may only write inside the workspace)"
+                            )
                     else:
                         allowed = False
                         if _workspace_dir and _is_subpath(filepath, _workspace_dir):
